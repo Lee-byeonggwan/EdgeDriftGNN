@@ -1,0 +1,119 @@
+/home/qudrhks/miniconda3/envs/EdgeDrift/lib/python3.10/site-packages/numpy/_core/fromnumeric.py:57: FutureWarning: 'DataFrame.swapaxes' is deprecated and will be removed in a future version. Please use 'DataFrame.transpose' instead.
+  return bound(*args, **kwds)
+
+================================================================================
+Task 1/5 | Started at 2025-10-23 17:27:02
+================================================================================
+Data: Train=112294, Val=1381, Test=1382
+  [Task 1] Epoch   1/1000 | Loss: 0.6931 | Elapsed: 0.07 min
+  [Task 1] Epoch  10/1000 | Loss: 0.3532 | Elapsed: 0.58 min
+  [Task 1] Epoch  20/1000 | Loss: 0.2775 | Elapsed: 1.16 min
+  [Task 1] Epoch  30/1000 | Loss: 0.2623 | Elapsed: 1.73 min
+  [Task 1] Epoch  40/1000 | Loss: 0.2572 | Elapsed: 2.31 min
+Early stopping at epoch 46
+Validation metrics: recall{10: 0.48081, 20: 0.66980}; ndcg{10: 0.27020, 20: 0.31787}
+Test metrics: recall{10: 0.44935, 20: 0.65557}; ndcg{10: 0.24382, 20: 0.29590}
+
+✓ Task 1 Completed
+  Duration: 2.68 minutes (0h 2m 41s)
+  Validation Recall@20: 0.66980 | NDCG@20: 0.31787
+  Test Recall@20: 0.65557 | NDCG@20: 0.29590
+Historical test metrics: Task 1: recall{10: 0.44718, 20: 0.64689}; ndcg{10: 0.24371, 20: 0.29446}
+
+================================================================================
+Task 2/5 | Started at 2025-10-23 17:29:44
+================================================================================
+Data: Train=112176, Val=1425, Test=1455
+  [Task 2] Epoch   1/1000 | Loss: 0.6441 | Elapsed: 0.05 min
+  [Task 2] Epoch  10/1000 | Loss: 0.3891 | Elapsed: 0.58 min
+  [Task 2] Epoch  20/1000 | Loss: 0.3058 | Elapsed: 1.16 min
+  [Task 2] Epoch  30/1000 | Loss: 0.2773 | Elapsed: 1.75 min
+  [Task 2] Epoch  40/1000 | Loss: 0.2674 | Elapsed: 2.33 min
+  [Task 2] Epoch  50/1000 | Loss: 0.2626 | Elapsed: 2.92 min
+  [Task 2] Epoch  60/1000 | Loss: 0.2592 | Elapsed: 3.51 min
+Early stopping at epoch 62
+Validation metrics: recall{10: 0.48561, 20: 0.67649}; ndcg{10: 0.26524, 20: 0.31310}
+Test metrics: recall{10: 0.46873, 20: 0.67010}; ndcg{10: 0.26250, 20: 0.31317}
+
+✓ Task 2 Completed
+  Duration: 3.66 minutes (0h 3m 40s)
+  Validation Recall@20: 0.67649 | NDCG@20: 0.31310
+  Test Recall@20: 0.67010 | NDCG@20: 0.31317
+Historical test metrics: Task 1: recall{10: 0.46671, 20: 0.66281}; ndcg{10: 0.25322, 20: 0.30287}, Task 2: recall{10: 0.47079, 20: 0.66667}; ndcg{10: 0.25504, 20: 0.30457}
+
+================================================================================
+Task 3/5 | Started at 2025-10-23 17:33:25
+================================================================================
+Data: Train=111628, Val=1695, Test=1733
+  [Task 3] Epoch   1/1000 | Loss: 0.5976 | Elapsed: 0.05 min
+  [Task 3] Epoch  10/1000 | Loss: 0.3887 | Elapsed: 0.60 min
+  [Task 3] Epoch  20/1000 | Loss: 0.3156 | Elapsed: 1.21 min
+  [Task 3] Epoch  30/1000 | Loss: 0.2895 | Elapsed: 1.83 min
+  [Task 3] Epoch  40/1000 | Loss: 0.2789 | Elapsed: 2.44 min
+  [Task 3] Epoch  50/1000 | Loss: 0.2734 | Elapsed: 3.05 min
+  [Task 3] Epoch  60/1000 | Loss: 0.2716 | Elapsed: 3.67 min
+  [Task 3] Epoch  70/1000 | Loss: 0.2714 | Elapsed: 4.28 min
+Early stopping at epoch 79
+Validation metrics: recall{10: 0.46844, 20: 0.68614}; ndcg{10: 0.27164, 20: 0.32641}
+Test metrics: recall{10: 0.48644, 20: 0.66244}; ndcg{10: 0.27185, 20: 0.31632}
+
+✓ Task 3 Completed
+  Duration: 4.88 minutes (0h 4m 53s)
+  Validation Recall@20: 0.68614 | NDCG@20: 0.32641
+  Test Recall@20: 0.66244 | NDCG@20: 0.31632
+Historical test metrics: Task 1: recall{10: 0.27931, 20: 0.39942}; ndcg{10: 0.15213, 20: 0.18232}, Task 2: recall{10: 0.43093, 20: 0.60000}; ndcg{10: 0.23278, 20: 0.27554}, Task 3: recall{10: 0.47721, 20: 0.67282}; ndcg{10: 0.26532, 20: 0.31501}
+
+================================================================================
+Task 4/5 | Started at 2025-10-23 17:38:20
+================================================================================
+Data: Train=111933, Val=1542, Test=1581
+  [Task 4] Epoch   1/1000 | Loss: 0.6164 | Elapsed: 0.05 min
+  [Task 4] Epoch  10/1000 | Loss: 0.3885 | Elapsed: 0.60 min
+  [Task 4] Epoch  20/1000 | Loss: 0.3124 | Elapsed: 1.21 min
+  [Task 4] Epoch  30/1000 | Loss: 0.2859 | Elapsed: 1.82 min
+  [Task 4] Epoch  40/1000 | Loss: 0.2746 | Elapsed: 2.43 min
+  [Task 4] Epoch  50/1000 | Loss: 0.2698 | Elapsed: 3.04 min
+  [Task 4] Epoch  60/1000 | Loss: 0.2680 | Elapsed: 3.66 min
+Early stopping at epoch 63
+Validation metrics: recall{10: 0.51102, 20: 0.70428}; ndcg{10: 0.28247, 20: 0.33142}
+Test metrics: recall{10: 0.49905, 20: 0.68374}; ndcg{10: 0.28111, 20: 0.32778}
+
+✓ Task 4 Completed
+  Duration: 3.88 minutes (0h 3m 53s)
+  Validation Recall@20: 0.70428 | NDCG@20: 0.33142
+  Test Recall@20: 0.68374 | NDCG@20: 0.32778
+Historical test metrics: Task 1: recall{10: 0.25109, 20: 0.34805}; ndcg{10: 0.13987, 20: 0.16447}, Task 2: recall{10: 0.21787, 20: 0.30309}; ndcg{10: 0.11704, 20: 0.13869}, Task 3: recall{10: 0.45932, 20: 0.61339}; ndcg{10: 0.24894, 20: 0.28773}, Task 4: recall{10: 0.49715, 20: 0.67805}; ndcg{10: 0.27506, 20: 0.32050}
+
+================================================================================
+Task 5/5 | Started at 2025-10-23 17:42:16
+================================================================================
+Data: Train=111545, Val=1726, Test=1785
+  [Task 5] Epoch   1/1000 | Loss: 0.5558 | Elapsed: 0.05 min
+  [Task 5] Epoch  10/1000 | Loss: 0.3872 | Elapsed: 0.62 min
+  [Task 5] Epoch  20/1000 | Loss: 0.3250 | Elapsed: 1.25 min
+  [Task 5] Epoch  30/1000 | Loss: 0.3021 | Elapsed: 1.88 min
+  [Task 5] Epoch  40/1000 | Loss: 0.2918 | Elapsed: 2.51 min
+  [Task 5] Epoch  50/1000 | Loss: 0.2870 | Elapsed: 3.14 min
+  [Task 5] Epoch  60/1000 | Loss: 0.2859 | Elapsed: 3.77 min
+  [Task 5] Epoch  70/1000 | Loss: 0.2848 | Elapsed: 4.41 min
+Early stopping at epoch 75
+Validation metrics: recall{10: 0.50463, 20: 0.70104}; ndcg{10: 0.28343, 20: 0.33297}
+Test metrics: recall{10: 0.49020, 20: 0.66947}; ndcg{10: 0.28000, 20: 0.32522}
+
+✓ Task 5 Completed
+  Duration: 4.76 minutes (0h 4m 46s)
+  Validation Recall@20: 0.70104 | NDCG@20: 0.33297
+  Test Recall@20: 0.66947 | NDCG@20: 0.32522
+Historical test metrics: Task 1: recall{10: 0.28582, 20: 0.39725}; ndcg{10: 0.15322, 20: 0.18133}, Task 2: recall{10: 0.28797, 20: 0.40069}; ndcg{10: 0.16210, 20: 0.19034}, Task 3: recall{10: 0.34911, 20: 0.47086}; ndcg{10: 0.20086, 20: 0.23151}, Task 4: recall{10: 0.49399, 20: 0.65465}; ndcg{10: 0.27695, 20: 0.31746}, Task 5: recall{10: 0.49580, 20: 0.67171}; ndcg{10: 0.27862, 20: 0.32282}
+
+================================================================================
+ALL TASKS COMPLETED
+Total Duration: 0.33 hours (0h 20m 3s)
+================================================================================
+
+=== Summary ===
+Task 1: val=recall{10: 0.48081, 20: 0.66980}; ndcg{10: 0.27020, 20: 0.31787} test=recall{10: 0.44935, 20: 0.65557}; ndcg{10: 0.24382, 20: 0.29590}
+Task 2: val=recall{10: 0.48561, 20: 0.67649}; ndcg{10: 0.26524, 20: 0.31310} test=recall{10: 0.46873, 20: 0.67010}; ndcg{10: 0.26250, 20: 0.31317}
+Task 3: val=recall{10: 0.46844, 20: 0.68614}; ndcg{10: 0.27164, 20: 0.32641} test=recall{10: 0.48644, 20: 0.66244}; ndcg{10: 0.27185, 20: 0.31632}
+Task 4: val=recall{10: 0.51102, 20: 0.70428}; ndcg{10: 0.28247, 20: 0.33142} test=recall{10: 0.49905, 20: 0.68374}; ndcg{10: 0.28111, 20: 0.32778}
+Task 5: val=recall{10: 0.50463, 20: 0.70104}; ndcg{10: 0.28343, 20: 0.33297} test=recall{10: 0.49020, 20: 0.66947}; ndcg{10: 0.28000, 20: 0.32522}
