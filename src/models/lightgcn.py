@@ -60,8 +60,13 @@ class LightGCN(nn.Module):
         return user_embeddings, item_embeddings
 
     def get_user_item_embeddings(
-        self, norm_adjacency: torch.sparse.FloatTensor
+        self,
+        norm_adjacency: torch.sparse.FloatTensor,
+        edge_weights: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """전체 사용자/아이템 임베딩을 반환한다."""
+
+        if edge_weights is not None:
+            raise ValueError("Base LightGCN does not support edge weights.")
 
         return self.forward(norm_adjacency)

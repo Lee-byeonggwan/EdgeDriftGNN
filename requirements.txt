@@ -4,3 +4,4 @@ pandas
 scipy
 pyyaml
 tensorboard
+optuna

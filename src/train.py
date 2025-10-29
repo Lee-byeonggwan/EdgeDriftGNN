@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import random
+import argparse
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
 import torch
+import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 from torch.utils.tensorboard import SummaryWriter
 import time
@@ -25,7 +27,7 @@ from src.utils.evaluation import evaluate_ranking
 class TrainingConfig:
     data_root: Path = Path("data")
     num_tasks: int = 5
-    implicit_threshold: int = 4
+    implicit_threshold: int = 1
     dataset: str = "100k"
     embedding_dim: int = 64
     num_layers: int = 3
@@ -33,13 +35,16 @@ class TrainingConfig:
     weight_decay: float = 1e-4
     batch_size: int = 2048
     num_negatives: int = 1
-    epochs: int = 100
+    epochs: int = 1000
     early_stopping_patience: int = 50
     device: Optional[str] = None
-    topk_metrics: Tuple[int, ...] = (10, 20)
+    topk_metrics: Tuple[int, ...] = (5, 10, 20)
     seed: int = 2025
     log_dir: Path = Path("runs/LightGCN_baseline")
-    eval_num_negatives: int = 99
+    eval_batch_size: int = 1024
+    time_block_portions: Tuple[float, ...] = (6.0, 1.0, 1.0, 1.0, 1.0)
+    initial_block_split: Tuple[float, float, float] = (5.0, 0.5, 0.5)
+    future_eval_split: Tuple[float, float, float] = (0.0, 1.0, 1.0)
 
 
 def set_random_seed(seed: int) -> None:
@@ -127,7 +132,6 @@ def build_sparse_adjacency(
         device=device,
     ).coalesce()
 
-
 def prepare_dataloader(
     interactions: torch.LongTensor,
     num_items: int,
@@ -156,21 +160,18 @@ def prepare_dataloader(
         generator=generator,
     )
 
-
 def bpr_loss(user_emb: torch.Tensor, pos_emb: torch.Tensor, neg_emb: torch.Tensor) -> torch.Tensor:
     """BPR pairwise 손실."""
 
     pos_score = torch.sum(user_emb * pos_emb, dim=-1)
     neg_score = torch.sum(user_emb.unsqueeze(1) * neg_emb, dim=-1)
-    loss = -torch.log(torch.sigmoid(pos_score.unsqueeze(1) - neg_score)).mean()
+    loss = -F.logsigmoid(pos_score.unsqueeze(1) - neg_score).mean()
     return loss
-
 
 def clone_history(history: Dict[int, set[int]]) -> Dict[int, set[int]]:
     """히스토리 딕셔너리 깊은 복사."""
 
     return {user: set(items) for user, items in history.items()}
-
 
 def merge_history(
     base_history: Dict[int, set[int]],
@@ -183,18 +184,16 @@ def merge_history(
         history.setdefault(user, set()).add(item)
     return history
 
-
 def metrics_to_string(metrics: Dict[str, Dict[int, float]]) -> str:
     """지표 딕셔너리를 소수점 5자리로 포맷한 문자열로 변환한다."""
-
     parts = []
-    for metric_name, scores in metrics.items():
-        formatted_scores = ", ".join(
-            f"{k}: {score:.5f}" for k, score in sorted(scores.items())
-        )
-        parts.append(f"{metric_name}{{{formatted_scores}}}")
-    return "; ".join(parts)
-
+    metric_order = ['recall', 'ndcg']
+    for metric_name in metric_order:
+        if metric_name in metrics:
+            scores = metrics[metric_name]
+            for k, score in sorted(scores.items()):
+                parts.append(f"{metric_name}@{k}: {score:.5f}")
+    return ", ".join(parts)
 
 def run_training(config: TrainingConfig) -> None:
     """LightGCN 베이스라인 학습 및 평가 루프."""
@@ -206,12 +205,17 @@ def run_training(config: TrainingConfig) -> None:
         num_tasks=config.num_tasks,
         implicit_threshold=config.implicit_threshold,
         dataset=config.dataset,
+        time_block_portions=config.time_block_portions,
+        initial_block_split=config.initial_block_split,
+        future_eval_split=config.future_eval_split,
     )
 
     device = torch.device(config.device or ("cuda" if torch.cuda.is_available() else "cpu"))
 
     num_users = len(dataset.user_mapping)
     num_items = len(dataset.item_mapping)
+
+    num_total_tasks = len(dataset.train_blocks)
 
     model = LightGCN(
         LightGCNConfig(
@@ -224,10 +228,10 @@ def run_training(config: TrainingConfig) -> None:
     model_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
 
     cumulative_history: Dict[int, set[int]] = defaultdict(set)
-    seen_task_tests: list[Dict[str, np.ndarray]] = []
     task_results = []
     seen_users: set[int] = set()
     seen_items: set[int] = set()
+    cumulative_train_pairs: List[Tuple[int, int]] = []
 
     log_dir = config.log_dir / f"seed_{config.seed}"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -236,58 +240,55 @@ def run_training(config: TrainingConfig) -> None:
     global_epoch = 0
     total_start_time = time.time()
 
-    for task_idx, splits in enumerate(dataset.splits):
-        if splits.train.empty:
+    for task_idx in range(num_total_tasks):
+        train_block = dataset.train_blocks[task_idx]
+        eval_split = dataset.eval_splits[task_idx]
+        history_block = dataset.history_blocks[task_idx]
+
+        if train_block.empty:
             continue
 
         task_start_time = time.time()
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        train_size = len(splits.train)
-        val_size = len(splits.val)
-        test_size = len(splits.test)
+        train_size = len(train_block)
+        val_size = len(eval_split.val)
+        test_size = len(eval_split.test)
 
         print("\n" + "=" * 80)
-        print(f"Task {task_idx + 1}/{config.num_tasks} | Started at {timestamp}")
+        print(f"Task {task_idx + 1}/{num_total_tasks} | Started at {timestamp}")
         print("=" * 80)
         print(f"Data: Train={train_size}, Val={val_size}, Test={test_size}")
 
 
+        # 이전 Task에서 학습된 모델 가중치를 불러와 Fine-tuning 준비
         model.load_state_dict(model_state)
 
-        current_task_users = set(int(u) for u in dataset.tasks[task_idx]["user_id"].unique())
-        current_task_items = set(int(i) for i in dataset.tasks[task_idx]["item_id"].unique())
-        new_user_ids = sorted(current_task_users - seen_users)
-        new_item_ids = sorted(current_task_items - seen_items)
-        if new_user_ids:
-            user_idx_tensor = torch.tensor(new_user_ids, dtype=torch.long, device=model.user_embedding.weight.device)
-            torch.nn.init.normal_(model.user_embedding.weight.data[user_idx_tensor], mean=0.0, std=0.01)
-        if new_item_ids:
-            item_idx_tensor = torch.tensor(new_item_ids, dtype=torch.long, device=model.item_embedding.weight.device)
-            torch.nn.init.normal_(model.item_embedding.weight.data[item_idx_tensor], mean=0.0, std=0.01)
-        seen_users.update(current_task_users)
-        seen_items.update(current_task_items)
-
-        current_train_array = splits.train[["user_id", "item_id"]].values
-        train_tensor_cpu = torch.tensor(current_train_array, dtype=torch.long)
-        adjacency = build_sparse_adjacency(num_users, num_items, train_tensor_cpu.to(device), device)
-
+        # --- 데이터 준비 ---
+        # BPR Loss 계산에 사용할 현재 Task의 학습 데이터
+        current_train_array = train_block[["user_id", "item_id"]].values
+        current_train_tensor = torch.tensor(current_train_array, dtype=torch.long, device=device)
         current_train_pairs = [(int(u), int(i)) for u, i in current_train_array]
-        current_history = defaultdict(set)
-        for u, i in current_train_pairs:
-            current_history[u].add(i)
 
+        # GNN 전파를 위한 그래프 구조는 과거의 모든 상호작용을 포함 (누적)
+        # 이는 새로운 상호작용이 없더라도 기존 사용자와 아이템의 임베딩을 업데이트할 수 있게 함
+        cumulative_train_pairs.extend(current_train_pairs)
+        cumulative_train_tensor = torch.tensor(cumulative_train_pairs, dtype=torch.long).to(device)
+        adjacency = build_sparse_adjacency(num_users, num_items, cumulative_train_tensor, device)
+
+        # BPR 학습을 위한 데이터로더는 **현재 Task의 새로운 상호작용만** 사용
+        # 단, 네거티브 샘플링 시에는 과거의 모든 상호작용을 고려해야 하므로 cumulative_history를 사용
+        history_for_loader = merge_history(cumulative_history, [])
         train_loader = prepare_dataloader(
-            interactions=train_tensor_cpu,
+            interactions=current_train_tensor,  # 학습 대상은 새로운 인터랙션
             num_items=num_items,
             batch_size=config.batch_size,
             num_negatives=config.num_negatives,
-            user_histories=current_history,
+            user_histories=history_for_loader,
             seed=config.seed + task_idx,
         )
 
-        history_for_eval = clone_history(cumulative_history)
-        for u, i in current_train_pairs:
-            history_for_eval.setdefault(u, set()).add(i)
+        # 평가 시에는 현재 Task까지의 모든 상호작용을 본 것으로 간주
+        history_for_eval = merge_history(cumulative_history, current_train_pairs)
 
         optimizer = torch.optim.Adam(
             model.parameters(),
@@ -296,7 +297,7 @@ def run_training(config: TrainingConfig) -> None:
         )
 
         best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
-        best_metric = -float("inf") if not splits.val.empty else None
+        best_metric = -float("inf") if not eval_split.val.empty else None
         best_loss = float("inf")
         patience = 0
 
@@ -340,7 +341,7 @@ def run_training(config: TrainingConfig) -> None:
                 )
 
             improved = False
-            if splits.val.empty:
+            if eval_split.val.empty:
                 if epoch_loss < best_loss:
                     best_loss = epoch_loss
                     best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
@@ -348,18 +349,16 @@ def run_training(config: TrainingConfig) -> None:
                     improved = True
             else:
                 model.eval()
-                eval_rng = np.random.default_rng(config.seed + task_idx)
                 val_metrics = evaluate_ranking(
                     model=model,
                     norm_adjacency=adjacency,
-                    user_ids=splits.val["user_id"].to_numpy(),
-                    ground_truth_items=splits.val["item_id"].to_numpy(),
+                    user_ids=eval_split.val["user_id"].to_numpy(),
+                    ground_truth_items=eval_split.val["item_id"].to_numpy(),
                     observed_history=history_for_eval,
                     num_items=num_items,
                     k_values=list(config.topk_metrics),
-                    num_sampled_negatives=config.eval_num_negatives,
                     device=device,
-                    rng=eval_rng,
+                    batch_size=config.eval_batch_size,
                 )
                 target_k = config.topk_metrics[-1]
                 metric_value = val_metrics["ndcg"].get(target_k, 0.0)
@@ -389,44 +388,35 @@ def run_training(config: TrainingConfig) -> None:
         model_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
 
         model.eval()
-        eval_rng = np.random.default_rng(config.seed + task_idx)
 
         val_results = {}
-        if not splits.val.empty:
+        if not eval_split.val.empty:
             val_results = evaluate_ranking(
                 model=model,
                 norm_adjacency=adjacency,
-                user_ids=splits.val["user_id"].to_numpy(),
-                ground_truth_items=splits.val["item_id"].to_numpy(),
+                user_ids=eval_split.val["user_id"].to_numpy(),
+                ground_truth_items=eval_split.val["item_id"].to_numpy(),
                 observed_history=history_for_eval,
                 num_items=num_items,
                 k_values=list(config.topk_metrics),
-                num_sampled_negatives=config.eval_num_negatives,
                 device=device,
-                rng=eval_rng,
+                batch_size=config.eval_batch_size,
             )
-            print(f"Validation metrics: {metrics_to_string(val_results)}")
 
         test_history_for_eval = clone_history(history_for_eval)
-        if not splits.val.empty:
-            for user, item in zip(splits.val["user_id"], splits.val["item_id"]):
-                test_history_for_eval.setdefault(int(user), set()).add(int(item))
         test_results = {}
-        if not splits.test.empty:
-            eval_rng = np.random.default_rng(config.seed + task_idx + 1)
+        if not eval_split.test.empty:
             test_results = evaluate_ranking(
                 model=model,
                 norm_adjacency=adjacency,
-                user_ids=splits.test["user_id"].to_numpy(),
-                ground_truth_items=splits.test["item_id"].to_numpy(),
+                user_ids=eval_split.test["user_id"].to_numpy(),
+                ground_truth_items=eval_split.test["item_id"].to_numpy(),
                 observed_history=test_history_for_eval,
                 num_items=num_items,
                 k_values=list(config.topk_metrics),
-                num_sampled_negatives=config.eval_num_negatives,
                 device=device,
-                rng=eval_rng,
+                batch_size=config.eval_batch_size,
             )
-            print(f"Test metrics: {metrics_to_string(test_results)}")
             for metric_name, scores in test_results.items():
                 for k, value in scores.items():
                     writer.add_scalar(
@@ -435,14 +425,9 @@ def run_training(config: TrainingConfig) -> None:
                         global_epoch,
                     )
 
-
         task_duration = time.time() - task_start_time
         hours, remainder = divmod(task_duration, 3600)
         minutes, seconds = divmod(remainder, 60)
-        val_recall20 = val_results.get("recall", {}).get(20, float("nan"))
-        val_ndcg20 = val_results.get("ndcg", {}).get(20, float("nan"))
-        test_recall20 = test_results.get("recall", {}).get(20, float("nan"))
-        test_ndcg20 = test_results.get("ndcg", {}).get(20, float("nan"))
 
         print(f"\n✓ Task {task_idx + 1} Completed")
         print(
@@ -450,18 +435,6 @@ def run_training(config: TrainingConfig) -> None:
                 task_duration / 60.0, hours, minutes, seconds
             )
         )
-        if not splits.val.empty:
-            print(
-                "  Validation Recall@20: {0:.5f} | NDCG@20: {1:.5f}".format(
-                    val_recall20, val_ndcg20
-                )
-            )
-        if not splits.test.empty:
-            print(
-                "  Test Recall@20: {0:.5f} | NDCG@20: {1:.5f}".format(
-                    test_recall20, test_ndcg20
-                )
-            )
 
         task_results.append(
             {
@@ -471,49 +444,8 @@ def run_training(config: TrainingConfig) -> None:
             }
         )
 
-        if not splits.test.empty:
-            seen_task_tests.append(
-                {
-                    "task": task_idx + 1,
-                    "user_ids": splits.test["user_id"].to_numpy(),
-                    "items": splits.test["item_id"].to_numpy(),
-                }
-            )
-
-        full_task_pairs = list(zip(dataset.tasks[task_idx]["user_id"], dataset.tasks[task_idx]["item_id"]))
-        for user, item in full_task_pairs:
+        for user, item in current_train_pairs:
             cumulative_history[user].add(item)
-
-        forgetting_results = {}
-        for past in seen_task_tests:
-            eval_rng = np.random.default_rng(config.seed + task_idx + past["task"])
-            metrics = evaluate_ranking(
-                model=model,
-                norm_adjacency=adjacency,
-                user_ids=past["user_ids"],
-                ground_truth_items=past["items"],
-                observed_history=cumulative_history,
-                num_items=num_items,
-                k_values=list(config.topk_metrics),
-                num_sampled_negatives=config.eval_num_negatives,
-                device=device,
-                rng=eval_rng,
-            )
-            forgetting_results[past["task"]] = metrics
-            for metric_name, scores in metrics.items():
-                for k, value in scores.items():
-                    writer.add_scalar(
-                        f"forgetting/task_{past['task']}/{metric_name}@{k}",
-                        value,
-                        global_epoch,
-                    )
-
-        if forgetting_results:
-            formatted_forgetting = ", ".join(
-                f"Task {task}: {metrics_to_string(metrics)}"
-                for task, metrics in sorted(forgetting_results.items())
-            )
-            print(f"Historical test metrics: {formatted_forgetting}")
 
     total_duration = time.time() - total_start_time
     total_hours, total_remainder = divmod(total_duration, 3600)
@@ -531,10 +463,18 @@ def run_training(config: TrainingConfig) -> None:
 
     print("\n=== Summary ===")
     for result in task_results:
-        val_str = metrics_to_string(result['val']) if result['val'] else '{}'
-        test_str = metrics_to_string(result['test']) if result['test'] else '{}'
-        print(f"Task {result['task']}: val={val_str} test={test_str}")
+        test_metrics = result.get("test") or {}
+        test_str = metrics_to_string(test_metrics) if test_metrics else ""
+        print(f"Task {result['task']}: test={test_str}")
 
+
+def main():
+    """스크립트 실행을 위한 메인 함수."""
+    parser = argparse.ArgumentParser(description="LightGCN 베이스라인 학습 및 평가")
+    parser.add_argument("--dataset", default="100k", choices=["100k", "1m"], help="MovieLens 데이터셋 선택")
+    args = parser.parse_args()
+
+    run_training(TrainingConfig(dataset=args.dataset))
 
 if __name__ == "__main__":
-    run_training(TrainingConfig())
+    main()
